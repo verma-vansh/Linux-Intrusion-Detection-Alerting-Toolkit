@@ -1,0 +1,200 @@
+LIDAT PROJECT — TOMORROW'S DEMONSTRATION CHECKLIST
+=================================================
+
+Project: Linux Intrusion Detection & Alerting Toolkit (LIDAT)
+Lab: Parrot OS (testing machine) + Ubuntu Server (target/monitor)
+Dashboard: http://127.0.0.1:8765
+
+IMPORTANT
+---------
+- Start Ubuntu and Parrot in UTM.
+- Keep the same UTM network configuration that worked during testing.
+- Both VMs must be running and able to communicate.
+- Do not run the installer again. LIDAT is already installed.
+- The dashboard address 127.0.0.1:8765 must be opened inside Ubuntu,
+  because it listens only on Ubuntu's localhost.
+
+PART 1 — START THE UBUNTU SERVER
+-------------------------------
+1. Open UTM and start the Ubuntu Server VM.
+2. Log in to Ubuntu.
+3. Open Terminal and check its IP address:
+
+   ip -br addr
+
+   Note the IPv4 address beside the active network interface.
+   During the previous test Ubuntu used 192.168.1.9, but check again
+   because an address can change after a reboot.
+
+4. Check that SSH is running:
+
+   sudo systemctl enable --now ssh
+   sudo systemctl status ssh --no-pager
+
+   Look for: Active: active (running)
+
+5. Start LIDAT:
+
+   sudo systemctl enable --now lidat
+
+6. Check LIDAT:
+
+   sudo systemctl status lidat --no-pager
+
+   Look for: Active: active (running)
+
+7. Check the monitor log if needed:
+
+   sudo journalctl -u lidat -n 20 --no-pager
+
+8. Check that the real authentication log exists:
+
+   sudo tail -n 10 /var/log/auth.log
+
+PART 2 — OPEN THE LIDAT DASHBOARD
+---------------------------------
+1. Inside Ubuntu, open Firefox.
+2. Enter:
+
+   http://127.0.0.1:8765
+
+3. The dashboard should show:
+   - Observed events
+   - Alerts raised
+   - Monitor: Running
+   - Recent detections
+
+At the start, zero events and zero alerts is normal. The dashboard
+does not preload demonstration data.
+
+PART 3 — START PARROT OS
+------------------------
+1. Start the Parrot OS VM in UTM.
+2. Log in and open Terminal.
+3. Check Parrot's IP address:
+
+   ip -br addr
+
+4. Test connection to Ubuntu. Replace UBUNTU_IP with the current
+   Ubuntu IPv4 address from Part 1:
+
+   ping -c 4 UBUNTU_IP
+
+   The ping should receive replies. Stop if the VMs cannot communicate.
+
+PART 4 — DEMONSTRATE REAL SSH LOGIN FAILURES
+--------------------------------------------
+Only run this against your own Ubuntu VM in your private lab.
+
+1. On Parrot, make sure sshpass is installed:
+
+   sudo apt install sshpass -y
+
+2. Replace UBUNTU_IP below with the current Ubuntu IPv4 address.
+   This sends five controlled login attempts, spaced two seconds apart,
+   using a deliberately incorrect password:
+
+   PASSFILE=$(mktemp)
+   chmod 600 "$PASSFILE"
+   printf '%s\n' 'DefinitelyWrongPassword123!' > "$PASSFILE"
+
+   for i in {1..5}; do
+       echo "Attempt $i of 5"
+       sshpass -f "$PASSFILE" ssh \
+         -o PreferredAuthentications=password \
+         -o PubkeyAuthentication=no \
+         -o NumberOfPasswordPrompts=1 \
+         -o StrictHostKeyChecking=accept-new \
+         -o ConnectTimeout=5 \
+         wronguser@UBUNTU_IP
+       sleep 2
+   done
+
+   rm -f "$PASSFILE"
+
+3. The SSH command may print "Permission denied". That is expected
+   because the username/password are intentionally incorrect.
+
+PART 5 — PROVE THAT LIDAT DETECTED REAL EVENTS
+----------------------------------------------
+On Ubuntu, run:
+
+   sudo grep "Failed password" /var/log/auth.log | tail -n 15
+
+You should see real sshd failed-password records. Check that the source
+IP corresponds to Parrot's current IP.
+
+Then refresh the LIDAT dashboard in Ubuntu Firefox.
+
+Expected result after the configured threshold (5 failures from one
+source within 120 seconds):
+- Observed events should increase.
+- An alert should appear in Recent detections.
+- Detection should show SSH_BRUTE_FORCE.
+- Severity should show HIGH.
+
+If the alert does not appear, check:
+   sudo journalctl -u lidat -n 40 --no-pager
+   sudo tail -n 30 /var/log/auth.log
+
+PART 6 — IF SOMETHING DOES NOT START
+------------------------------------
+Check LIDAT:
+   sudo systemctl status lidat --no-pager
+   sudo journalctl -u lidat -n 50 --no-pager
+
+Restart LIDAT:
+   sudo systemctl restart lidat
+
+Check SSH:
+   sudo systemctl status ssh --no-pager
+   sudo systemctl restart ssh
+
+Check Ubuntu IP:
+   ip -br addr
+
+Check connectivity from Parrot:
+   ping -c 4 UBUNTU_IP
+
+Do not reinstall LIDAT unless you have identified an installation problem.
+
+PART 7 — SUGGESTED LIVE DEMONSTRATION ORDER
+-------------------------------------------
+1. Explain the architecture:
+   Parrot = controlled test/attacker VM.
+   Ubuntu = target VM and LIDAT monitoring server.
+2. Show LIDAT service status on Ubuntu.
+3. Show the dashboard before the test (zero events is normal).
+4. Show Parrot's IP and the Ubuntu target IP.
+5. Run the five controlled SSH login failures from Parrot.
+6. Show Ubuntu's real /var/log/auth.log failed-password entries.
+7. Refresh the dashboard and show the SSH_BRUTE_FORCE alert.
+8. Explain that the alert is derived from real authentication log entries,
+   not preloaded sample or synthetic attack records.
+
+QUICK START — COMMANDS TO REMEMBER
+----------------------------------
+Ubuntu:
+   sudo systemctl enable --now ssh
+   sudo systemctl enable --now lidat
+   sudo systemctl status lidat --no-pager
+   ip -br addr
+
+Dashboard (inside Ubuntu Firefox):
+   http://127.0.0.1:8765
+
+Parrot:
+   ip -br addr
+   ping -c 4 UBUNTU_IP
+
+Ubuntu evidence:
+   sudo grep "Failed password" /var/log/auth.log | tail -n 15
+
+PRESENTATION NOTES
+------------------
+- Keep both VMs on the same UTM network configuration used during testing.
+- The Ubuntu dashboard is localhost-only; open it inside Ubuntu.
+- Do not claim the project blocks attackers automatically. Automatic IP
+  blocking is not enabled in this version.
+- Describe this as a student lab IDS, not a production enterprise SIEM.
+- Take your own screenshots during the demonstration.
